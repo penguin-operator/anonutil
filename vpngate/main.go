@@ -5,13 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,8 +22,11 @@ import (
 )
 
 const (
-	IP_API = "http://ip-api.com/json/"
-	VPNGATE = "https://www.vpngate.net/api/iphone/"
+	IPAPI        = "https://api.ipquery.io/%s?format=json"
+	VPNGATE      = "https://www.vpngate.net/api/iphone/"
+	VPNTIMEOUT   = 30 * time.Second
+	IPAPITIMEOUT = 60 * time.Second
+	IPAPIDELAY   = 0.5 * float64(time.Second)
 )
 
 func Filter[T any](s []T, predicate func(T) bool) []T {
@@ -42,6 +45,9 @@ func GetVPN(config string) (proto string, ip string, port string) {
 	lines = Filter(lines, func(s string) bool {
 		return !strings.HasPrefix(s, "#") && !strings.HasPrefix(s, ";") && s != ""
 	})
+	if i := slices.Index(lines, "persist-tun"); i >= 0 {
+		lines = slices.Delete(lines, i, i+1)
+	}
 	config = strings.Join(lines, "\n")
 	config = strings.Trim(config, "\n")
 	config = strings.Split(config, "<ca>")[0]
@@ -58,32 +64,35 @@ func GetVPN(config string) (proto string, ip string, port string) {
 	return
 }
 
-func GetIPGeo(ip string) (country, region, city string, err error) {
+func GetIPGeo(ip string, n int) (country, region, city string, err error) {
 	client := &http.Client{
-		Timeout: 60 * time.Second,
+		Timeout: IPAPITIMEOUT,
 	}
-	resp, err := client.Get(IP_API + ip)
+	delay := time.Duration(float64(n) * IPAPIDELAY)
+	time.Sleep(delay)
+	resp, err := client.Get(IPAPI + ip)
 	for err != nil || resp.StatusCode != http.StatusOK {
-		time.Sleep(60 * time.Second)
-		resp, err = client.Get(IP_API + ip)
+		time.Sleep(time.Duration(IPAPIDELAY))
+		resp, err = client.Get(fmt.Sprintf(IPAPI, ip))
 	}
 	defer resp.Body.Close()
 	var body map[string]any
-	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil { return }
-	if body["country"] == nil || body["region"] == nil || body["city"] == nil {
-		err = errors.New("malformed body")
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return
 	}
-	country, region, city = body["country"].(string), body["region"].(string), body["city"].(string)
+	body = body["location"].(map[string]any)
+	country, region, city = body["country"].(string), body["state"].(string), body["city"].(string)
 	country, region, city = strings.ToLower(country), strings.ToLower(region), strings.ToLower(city)
 	country, region, city = strings.ReplaceAll(country, " ", "_"), strings.ReplaceAll(region, " ", "_"), strings.ReplaceAll(city, " ", "_")
 	return
 }
 
-func ProcessVPN(config []byte, format string) (err error) {
+func ProcessVPN(config []byte, format string, n int) (err error) {
 	proto, ip, port := GetVPN(string(config))
-	country, region, city, err := GetIPGeo(ip)
-	if err != nil { return }
+	country, region, city, err := GetIPGeo(ip, n)
+	if err != nil {
+		return
+	}
 	format = strings.ReplaceAll(format, "{country}", country)
 	format = strings.ReplaceAll(format, "{region}", region)
 	format = strings.ReplaceAll(format, "{city}", city)
@@ -107,18 +116,24 @@ func main() {
 	}
 	format := args[0]
 	client := &http.Client{
-		Timeout: 150 * time.Second,
+		Timeout: VPNTIMEOUT,
 	}
 	if *proxies_file != "" {
 		input, err := os.ReadFile(*proxies_file)
-		if err != nil { panic(err) }
+		if err != nil {
+			panic(err)
+		}
 		var proxies []proxyspeed.Proxy
 		json.Unmarshal(input, &proxies)
 		url, err := url.Parse(proxies[len(proxies)-1].Proxy)
-		if err != nil { panic(err) }
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println("using proxy", url)
 		dialer, err := proxy.FromURL(url, proxy.Direct)
-		if err != nil { panic(err) }
+		if err != nil {
+			panic(err)
+		}
 		transport := &http.Transport{
 			Dial: dialer.Dial,
 		}
@@ -126,25 +141,34 @@ func main() {
 	}
 	fmt.Print("scraping vpngate ... ")
 	resp, err := client.Get(VPNGATE)
-	if err != nil { panic(err) }
+	if err != nil {
+		panic(err)
+	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
-	if err != nil { panic(err) }
+	if err != nil {
+		panic(err)
+	}
 	fmt.Println("done")
 	data = bytes.ReplaceAll(data, []byte{'\r'}, []byte{})
+	data = bytes.ReplaceAll(data, []byte{'"'}, []byte{})
 	data = bytes.TrimLeft(data, "*vpn_servers\n#")
 	data = bytes.TrimRight(data, "*\n")
 	parser := csv.NewReader(bytes.NewReader(data))
 	vpns, err := parser.ReadAll()
-	if err != nil { panic(err) }
+	if err != nil {
+		panic(err)
+	}
 	fmt.Print("decoding servers configs ... ")
 	var wg sync.WaitGroup
 	var n int
-	for _, vpn := range vpns[1:] {
-		wg.Go(func () {
+	for i, vpn := range vpns[1:] {
+		wg.Go(func() {
 			config, err := base64.StdEncoding.DecodeString(vpn[14])
-			if err != nil { panic(err) }
-			if err = ProcessVPN(config, format); err == nil {
+			if err != nil {
+				panic(err)
+			}
+			if err = ProcessVPN(config, format, i+1); err == nil {
 				n += 1
 				fmt.Print("\rdecoding servers configs (", strconv.Itoa(n), ") ... ")
 			}

@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	IP_API = "http://ip-api.com/json"
+	TEST = "https://www.vpngate.net/api/iphone/"
 )
 
 type Proxy struct {
@@ -21,25 +21,33 @@ type Proxy struct {
 
 func TestProxy(p string) (Proxy, error) {
 	url, err := url.Parse(p)
-	if err != nil { return Proxy{}, err }
+	if err != nil {
+		return Proxy{}, err
+	}
 	dialer, err := proxy.FromURL(url, proxy.Direct)
-	if err != nil { return Proxy{}, err }
+	if err != nil {
+		return Proxy{}, err
+	}
 	transport := &http.Transport{
 		Dial: dialer.Dial,
 	}
 	client := &http.Client{
 		Transport: transport,
-		Timeout: 10 * time.Second,
+		Timeout:   10 * time.Second,
 	}
 	start := time.Now()
-	resp, err := client.Get(IP_API)
-	if err != nil { return Proxy{}, err }
+	resp, err := client.Get(TEST)
+	if err != nil {
+		return Proxy{}, err
+	}
 	defer resp.Body.Close()
 	content, err := io.ReadAll(resp.Body)
-	if err != nil { return Proxy{}, err }
+	if err != nil {
+		return Proxy{}, err
+	}
 	elapsed := time.Since(start)
 	speed := float64(len(content)) / elapsed.Seconds()
-	return Proxy { p, int64(speed) }, nil
+	return Proxy{p, int64(speed)}, nil
 }
 
 func TestProxies(proxies []string) []Proxy {

@@ -38,14 +38,18 @@ func (p Proxies) Swap(i, j int) {
 func WriteResults(results []proxyspeed.Proxy, file string) error {
 	sort.Sort(Proxies(results))
 	output, err := json.MarshalIndent(results, "", "\t")
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	output = append(output, '\n')
-	if err = os.WriteFile(file, output, 0644); err != nil { return err }
+	if err = os.WriteFile(file, output, 0644); err != nil {
+		return err
+	}
 	return nil
 }
 
 func main() {
-	use_proxy := flag.Bool("x", false,  "use fastest proxy from the output file")
+	use_proxy := flag.Bool("x", false, "use fastest proxy from the output file")
 	flag.Parse()
 	args := flag.Args()
 	if len(args) < 1 {
@@ -63,17 +67,23 @@ func main() {
 	}
 	fmt.Print("scanning proxies at ", file, " ... ")
 	proxies = proxyspeed.TestProxies(purl)
-	if err = WriteResults(proxies, file); err !=  nil { panic(err) }
+	if err = WriteResults(proxies, file); err != nil {
+		panic(err)
+	}
 	fmt.Println("done")
 	client := &http.Client{
 		Timeout: 10 * time.Second,
 	}
 	if *use_proxy {
 		url, err := url.Parse(proxies[len(proxies)-1].Proxy)
-		if err != nil { panic(err) }
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println("using proxy", url)
 		dialer, err := proxy.FromURL(url, proxy.Direct)
-		if err != nil { panic(err) }
+		if err != nil {
+			panic(err)
+		}
 		transport := &http.Transport{
 			Dial: dialer.Dial,
 		}
@@ -81,10 +91,14 @@ func main() {
 	}
 	fmt.Print("scraping proxyscrape ... ")
 	resp, err := client.Get(PROXYSCRAPE)
-	if err != nil { panic(err) }
+	if err != nil {
+		panic(err)
+	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
-	if err != nil { panic(err) }
+	if err != nil {
+		panic(err)
+	}
 	fmt.Println("done")
 	for u := range strings.SplitSeq(string(data), "\r\n") {
 		if !slices.Contains(purl, u) {
@@ -93,6 +107,8 @@ func main() {
 	}
 	fmt.Print("scanning gathered proxies ... ")
 	proxies = proxyspeed.TestProxies(purl)
-	if err = WriteResults(proxies, file); err !=  nil { panic(err) }
+	if err = WriteResults(proxies, file); err != nil {
+		panic(err)
+	}
 	fmt.Println("done")
 }
