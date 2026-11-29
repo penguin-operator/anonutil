@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	IP_API = "http://ip-api.com/json"
+	TEST = "https://www.vpngate.net/api/iphone/"
 )
 
 type Proxy struct {
@@ -32,7 +32,7 @@ func TestProxy(p string) (Proxy, error) {
 		Timeout: 10 * time.Second,
 	}
 	start := time.Now()
-	resp, err := client.Get(IP_API)
+	resp, err := client.Get(TEST)
 	if err != nil { return Proxy{}, err }
 	defer resp.Body.Close()
 	content, err := io.ReadAll(resp.Body)
