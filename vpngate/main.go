@@ -22,11 +22,11 @@ import (
 )
 
 const (
-	IPAPI        = "https://api.ipquery.io/%s?format=json"
+	IPAPI        = "http://ip-api.com/json/%s"
 	VPNGATE      = "https://www.vpngate.net/api/iphone/"
-	VPNTIMEOUT   = 30 * time.Second
+	VPNTIMEOUT   = 90 * time.Second
 	IPAPITIMEOUT = 60 * time.Second
-	IPAPIDELAY   = 0.5 * float64(time.Second)
+	IPAPIDELAY   = 1 * float64(time.Second)
 )
 
 func Filter[T any](s []T, predicate func(T) bool) []T {
@@ -64,12 +64,12 @@ func GetVPN(config string) (proto string, ip string, port string) {
 	return
 }
 
-func GetIPGeo(ip string, n int) (country, region, city string, err error) {
+func GetIPGeo(ip string) (country, region, city string, err error) {
 	client := &http.Client{
 		Timeout: IPAPITIMEOUT,
 	}
-	delay := time.Duration(float64(n) * IPAPIDELAY)
-	time.Sleep(delay)
+	// delay := time.Duration(float64(n) * IPAPIDELAY)
+	// time.Sleep(delay)
 	resp, err := client.Get(IPAPI + ip)
 	for err != nil || resp.StatusCode != http.StatusOK {
 		time.Sleep(time.Duration(IPAPIDELAY))
@@ -80,16 +80,16 @@ func GetIPGeo(ip string, n int) (country, region, city string, err error) {
 	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return
 	}
-	body = body["location"].(map[string]any)
-	country, region, city = body["country"].(string), body["state"].(string), body["city"].(string)
+	// body = body["location"].(map[string]any)
+	country, region, city = body["country"].(string), body["regionName"].(string), body["city"].(string)
 	country, region, city = strings.ToLower(country), strings.ToLower(region), strings.ToLower(city)
 	country, region, city = strings.ReplaceAll(country, " ", "_"), strings.ReplaceAll(region, " ", "_"), strings.ReplaceAll(city, " ", "_")
 	return
 }
 
-func ProcessVPN(config []byte, format string, n int) (err error) {
+func ProcessVPN(config []byte, format string) (err error) {
 	proto, ip, port := GetVPN(string(config))
-	country, region, city, err := GetIPGeo(ip, n)
+	country, region, city, err := GetIPGeo(ip)
 	if err != nil {
 		return
 	}
@@ -162,13 +162,13 @@ func main() {
 	fmt.Print("decoding servers configs ... ")
 	var wg sync.WaitGroup
 	var n int
-	for i, vpn := range vpns[1:] {
+	for _, vpn := range vpns[1:] {
 		wg.Go(func() {
 			config, err := base64.StdEncoding.DecodeString(vpn[14])
 			if err != nil {
 				panic(err)
 			}
-			if err = ProcessVPN(config, format, i+1); err == nil {
+			if err = ProcessVPN(config, format); err == nil {
 				n += 1
 				fmt.Print("\rdecoding servers configs (", strconv.Itoa(n), ") ... ")
 			}
